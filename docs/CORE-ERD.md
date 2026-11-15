@@ -65,7 +65,7 @@ erDiagram
         VARCHAR email UK
         VARCHAR full_name
         VARCHAR avatar_url
-        ENUM role "EMPLOYEE, EMPLOYER, ADMIN"
+        ENUM role "USER, ADMIN"
         ENUM status "ACTIVE, INACTIVE, DELETED"
         TIMESTAMP created_at "Audit"
         TIMESTAMP deleted_at "Soft Delete (Nullable)"
@@ -74,6 +74,7 @@ erDiagram
     SKILLS {
         UUID id PK
         VARCHAR name UK
+        VARCHAR category "Nullable"
     }
 
     JOB_SKILLS {
@@ -116,6 +117,7 @@ erDiagram
         UUID id PK
         UUID job_id FK "-> job.id"
         UUID freelancer_id FK "-> users.id"
+        ENUM proposed_salary_type "fixed, hourly, weekly, monthly (Nullable)"
         DECIMAL proposed_rate
         VARCHAR commitment_duration
         VARCHAR weekly_commitment_hours
@@ -150,6 +152,12 @@ erDiagram
         VARCHAR payment_status
         TIMESTAMP started_at
         TIMESTAMP finished_at
+        VARCHAR title
+        VARCHAR terms_file_key
+        TEXT job_description
+        VARCHAR salary_due_date
+        TIMESTAMP created_at "Audit"
+        TIMESTAMP updated_at "Audit"
     }
 
     CANCELLATION_CONTRACTS {
@@ -157,9 +165,11 @@ erDiagram
         UUID contract_id FK "-> contracts.id"
         UUID requested_by_user_id FK "-> users.id"
         TEXT reason
+        VARCHAR evidence_file_key
         VARCHAR status
+        TIMESTAMP created_at "Audit"
+        TIMESTAMP updated_at "Audit"
     }
-
     REVIEWS {
         UUID id PK
         UUID contract_id FK "-> contracts.id"
@@ -202,6 +212,7 @@ erDiagram
 |:---|:---|:---|:---|:---|
 | `id` | `UUID` | **PK**, NOT NULL | `gen_random_uuid()` | Khóa chính danh mục kỹ năng |
 | `name` | `VARCHAR(100)` | **UQ**, NOT NULL | None | Tên kỹ năng duy nhất |
+| `category` | `VARCHAR(50)` | NULLABLE | NULL | Danh mục phân loại kỹ năng (đồng bộ từ Identity) |
 
 ---
 
@@ -261,7 +272,7 @@ erDiagram
 | `email` | `VARCHAR(255)` | **UK**, NOT NULL | None | Email tài khoản |
 | `full_name` | `VARCHAR(150)` | NOT NULL | None | Họ và tên người dùng |
 | `avatar_url` | `VARCHAR(500)` | NULLABLE | NULL | Đường dẫn ảnh đại diện |
-| `role` | `ENUM('EMPLOYEE', 'EMPLOYER', 'ADMIN')` | NOT NULL | None | Vai trò chính của người dùng |
+| `role` | `ENUM('USER', 'ADMIN')` | NOT NULL | None | Vai trò ngữ cảnh trong sàn việc làm (đồng bộ từ Identity) |
 | `status` | `ENUM('ACTIVE', 'INACTIVE', 'DELETED')` | NOT NULL | `'ACTIVE'` | Trạng thái hoạt động tài khoản |
 | `created_at` | `TIMESTAMP` | NOT NULL | `CURRENT_TIMESTAMP` | Thời điểm tạo tài khoản (Audit) |
 | `deleted_at` | `TIMESTAMP` | NULLABLE | NULL | Thời điểm xóa mềm tài khoản |
@@ -276,6 +287,7 @@ erDiagram
 | `job_id` | `UUID` | **FK** -> `job.id`, NOT NULL | None | Vị trí công việc nộp thầu |
 | `freelancer_id` | `UUID` | **FK** -> `users.id`, NOT NULL | None | Freelancer nộp hồ sơ báo giá |
 | `proposed_rate` | `DECIMAL` | NOT NULL | None | Mức giá chào thầu |
+| `proposed_salary_type` | `ENUM('fixed', 'hourly', 'weekly', 'monthly')` | NULLABLE | NULL | Hình thức chi trả thù lao đề xuất |
 | `commitment_duration` | `VARCHAR(100)` | NULLABLE | NULL | Cam kết tổng thời gian thực hiện |
 | `weekly_commitment_hours` | `VARCHAR(50)` | NULLABLE | NULL | Số giờ làm việc cam kết trong tuần |
 | `message` | `TEXT` | NOT NULL | None | Thư giới thiệu / đề xuất phương án |
@@ -319,6 +331,12 @@ Bảng hợp đồng chính thức do **Core** sở hữu gốc.
 | `payment_status` | `VARCHAR(50)` | NULLABLE | NULL | Trạng thái ký quỹ / thanh toán |
 | `started_at` | `TIMESTAMP` | NULLABLE | NULL | Thời điểm chính thức bắt đầu công việc |
 | `finished_at` | `TIMESTAMP` | NULLABLE | NULL | Thời điểm hoàn tất công việc |
+| `title` | `VARCHAR(255)` | NULLABLE | NULL | Tiêu đề hợp đồng |
+| `terms_file_key` | `VARCHAR(500)` | NULLABLE | NULL | Đường dẫn/Key file điều khoản hợp đồng lưu trữ trên S3 |
+| `job_description` | `TEXT` | NULLABLE | NULL | Mô tả chi tiết công việc trong hợp đồng |
+| `salary_due_date` | `VARCHAR(100)` | NULLABLE | NULL | Ngày thanh toán lương định kỳ |
+| `created_at` | `TIMESTAMP` | NOT NULL | `CURRENT_TIMESTAMP` | Thời điểm tạo hợp đồng (Audit) |
+| `updated_at` | `TIMESTAMP` | NOT NULL | `CURRENT_TIMESTAMP` | Thời điểm cập nhật hợp đồng (Audit) |
 
 ---
 
@@ -330,8 +348,10 @@ Bảng hợp đồng chính thức do **Core** sở hữu gốc.
 | `contract_id` | `UUID` | **FK** -> `contracts.id`, NOT NULL | None | Hợp đồng bị yêu cầu hủy |
 | `requested_by_user_id` | `UUID` | **FK** -> `users.id`, NOT NULL | None | Người dùng khởi tạo khiếu nại hủy |
 | `reason` | `TEXT` | NOT NULL | None | Lý do chi tiết yêu cầu chấm dứt hợp đồng |
-| `status` | `VARCHAR(50)` | NOT NULL | `'pending'` | Trạng thái xử lý khiếu nại hủy hợp đồng |
-
+| `evidence_file_key` | `VARCHAR(500)` | NULLABLE | NULL | Đường dẫn/Key tài liệu bằng chứng hủy hợp đồng lưu trên S3 |
+| `status` | `VARCHAR(50)` | NOT NULL | `'ACCEPTED'` | Trạng thái xử lý khiếu nại hủy hợp đồng |
+| `created_at` | `TIMESTAMP` | NOT NULL | `CURRENT_TIMESTAMP` | Thời điểm yêu cầu hủy (Audit) |
+| `updated_at` | `TIMESTAMP` | NOT NULL | `CURRENT_TIMESTAMP` | Thời điểm cập nhật trạng thái hủy (Audit) |
 ---
 
 ### 3.10. Bảng `reviews` (Đánh giá sau hợp đồng - Gốc)
