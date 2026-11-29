@@ -19,5 +19,7 @@ public class WalletResponse {
     private String userEmail;
     private BigDecimal availableBalance;
     private BigDecimal lockedBalance;
+    private BigDecimal withdrawalReservedBalance;
+    private String currency;
     private Instant updatedAt;
 }
