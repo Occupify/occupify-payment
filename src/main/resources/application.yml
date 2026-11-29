@@ -37,6 +37,18 @@ spring:
           multiplier: 2.0
 
 app:
+  wallet:
+    reconciliation-delay: ${WALLET_RECONCILIATION_DELAY:PT2M}
+    reconciliation-fixed-delay: ${WALLET_RECONCILIATION_FIXED_DELAY:PT1M}
+  sepay:
+    bankhub:
+      base-url: ${SEPAY_BANKHUB_BASE_URL:https://bankhub-api-sandbox.sepay.vn}
+      client-id: ${SEPAY_BANKHUB_CLIENT_ID:}
+      client-secret: ${SEPAY_BANKHUB_CLIENT_SECRET:}
+      bank-account-xid: ${SEPAY_BANKHUB_BANK_ACCOUNT_XID:}
+      ipn-api-key: ${SEPAY_BANKHUB_IPN_API_KEY:}
+      connect-timeout-ms: ${SEPAY_BANKHUB_CONNECT_TIMEOUT_MS:3000}
+      read-timeout-ms: ${SEPAY_BANKHUB_READ_TIMEOUT_MS:8000}
   rabbitmq:
     user-exchange: ${RABBITMQ_USER_EXCHANGE:occupify.user.exchange}
     user-queue: ${RABBITMQ_USER_QUEUE:occupify.payment.user.queue}
