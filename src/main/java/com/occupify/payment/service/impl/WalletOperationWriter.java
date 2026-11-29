@@ -17,6 +17,7 @@ import com.occupify.payment.repository.WalletRepository;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -94,6 +95,28 @@ public class WalletOperationWriter {
             log.info("Duplicate SePay IPN ignored idempotently: operationId={}, type={}", operation.getId(), operation.getType());
             return true;
         }
+
+        List<Transaction> existingLedgerEntries = transactions.findByWalletOperation_Id(operation.getId());
+        if (!existingLedgerEntries.isEmpty()) {
+            TransactionType expectedTransactionType = expected == WalletOperationType.DEPOSIT
+                    ? TransactionType.DEPOSIT : TransactionType.WITHDRAWAL;
+            boolean matchingSuccessfulLedger = existingLedgerEntries.size() == 1
+                    && existingLedgerEntries.getFirst().getStatus() == TransactionStatus.SUCCESS
+                    && existingLedgerEntries.getFirst().getTransactionType() == expectedTransactionType
+                    && existingLedgerEntries.getFirst().getAmount().compareTo(operation.getAmount()) == 0;
+            if (!matchingSuccessfulLedger) throw invalidIpn("existing_ledger_entry_conflicts_with_operation", operation.getId());
+
+            if (operations.settleIfPending(operation.getId(), ipn.getTransactionId()) != 1)
+                throw invalidIpn("operation_settlement_lost_race", operation.getId());
+            operation.setSepayTransactionId(ipn.getTransactionId());
+            operation.setStatus(WalletOperationStatus.SUCCESS);
+            operation.setFailureReason(null);
+            log.warn("Reconciled wallet operation status from existing successful ledger entry: operationId={}", operation.getId());
+            return true;
+        }
+
+        if (operations.settleIfPending(operation.getId(), ipn.getTransactionId()) != 1)
+            throw invalidIpn("operation_settlement_lost_race", operation.getId());
         Wallet wallet = wallets.findByIdForUpdate(operation.getWallet().getId())
                 .orElseThrow(() -> invalidIpn("wallet_not_found", operation.getId()));
         if (expected == WalletOperationType.DEPOSIT) {
@@ -128,8 +151,20 @@ public class WalletOperationWriter {
 
     @Transactional
     public void recordProviderTransaction(UUID operationId, String transactionId) {
-        WalletOperation operation = operations.findByIdForUpdate(operationId).orElseThrow();
-        if (transactionId != null && !transactionId.isBlank()) operation.setSepayTransactionId(transactionId);
+        if (transactionId == null || transactionId.isBlank()) return;
+
+        int updated = operations.attachSepayTransactionIdIfPending(operationId, transactionId);
+        if (updated == 1) return;
+
+        WalletOperation current = operations.findById(operationId).orElseThrow();
+        if (current.getStatus() == WalletOperationStatus.SUCCESS && transactionId.equals(current.getSepayTransactionId())) {
+            log.info("SePay transaction response arrived after IPN settlement: operationId={}", operationId);
+            return;
+        }
+        if (transactionId.equals(current.getSepayTransactionId())) return;
+
+        log.warn("SePay transaction ID was not attached to operation: operationId={}, status={}",
+                operationId, current.getStatus());
     }
 
     private String findReference(SePayIpnRequest ipn) {
