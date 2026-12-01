@@ -15,4 +15,6 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
     Page<Transaction> findByWalletId(UUID walletId, Pageable pageable);
 
     List<Transaction> findByContractId(UUID contractId);
+
+    List<Transaction> findByWalletOperation_Id(UUID walletOperationId);
 }

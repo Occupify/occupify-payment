@@ -37,6 +37,10 @@ public class Wallet {
     @Builder.Default
     private BigDecimal lockedBalance = BigDecimal.ZERO;
 
+    @Column(name = "withdrawal_reserved_balance", nullable = false, precision = 19, scale = 4)
+    @Builder.Default
+    private BigDecimal withdrawalReservedBalance = BigDecimal.ZERO;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

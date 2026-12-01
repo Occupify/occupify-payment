@@ -31,9 +31,13 @@ public class Transaction {
     @JoinColumn(name = "wallet_id", nullable = false)
     private Wallet wallet;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "contract_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "contract_id")
     private Contract contract;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "wallet_operation_id", unique = true)
+    private WalletOperation walletOperation;
 
     @Column(nullable = false, precision = 19, scale = 4)
     private BigDecimal amount;
@@ -54,4 +58,14 @@ public class Transaction {
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    @PreUpdate
+    private void preventUpdate() {
+        throw new IllegalStateException("Ledger transactions are append-only");
+    }
+
+    @PreRemove
+    private void preventDelete() {
+        throw new IllegalStateException("Ledger transactions cannot be deleted");
+    }
 }

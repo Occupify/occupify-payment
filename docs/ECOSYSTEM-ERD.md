@@ -43,7 +43,7 @@ Mọi microservice trong Occupify đều bắt buộc tuân thủ 4 nguyên tắ
    - **Tuy nhiên, trong kiến trúc thực tế của Occupify**, một service **hoàn toàn có thể khai báo và lưu trữ trực tiếp các Entity / Bảng sao chép của service khác** ngay trong database nội bộ của mình để thiết lập Khóa ngoại vật lý (Physical Foreign Key) nội bộ, tăng hiệu năng SQL JOIN và độc lập truy vấn:
      - **Service Core (`occupify-core`)**: Là domain gốc sở hữu các bảng việc làm và hợp đồng lao động (`projects`, `job`, `skills`, `job_skills`, `bids`, `offers`, `contracts`, `cancellation_contracts`, `reviews`). Chứa các bảng sao chép: `users` (từ Identity), `reports` và `report_evidences` (từ Administration).
      - **Service Administration (`occupify-admin`)**: Là domain gốc sở hữu các bảng kiểm duyệt, xử lý vi phạm và kiểm toán (`reports`, `report_evidences`, `flagged_accounts`, `system_audit_logs`). Chứa các bảng sao chép: `users` (từ Identity), `projects` (từ Core).
-     - **Service Payment (`occupify-payment`)**: Là domain gốc sở hữu ví tiền và sổ cái giao dịch (`wallets`, `transactions`). Chứa các bảng sao chép: `users` (từ Identity), `contracts` (sao chép từ Core phục vụ ký quỹ, thanh toán và giải ngân hợp đồng).
+     - **Service Payment (`occupify-payment`)**: Là domain gốc sở hữu ví, yêu cầu nạp/rút và sổ cái (`wallets`, `wallet_operations`, `transactions`). Chứa các bảng sao chép: `users` (từ Identity), `contracts` (sao chép từ Core phục vụ ký quỹ, thanh toán và giải ngân hợp đồng).
      - **Service Identity (`occupify-identity`)**: Là domain gốc sở hữu tài khoản và hồ sơ năng lực (`users`, `experiences`, `educations`, `qualifications`, `skills`, `skills_users`). Chứa các bảng sao chép: `contracts` (sao chép từ Core) và `reviews` (sao chép từ Core).
      - **Service Notification (`occupify-notification`)**: Là domain gốc sở hữu `notifications`. Chứa bảng sao chép: `users` (từ Identity).
    - Dữ liệu của các entity sao chép này được đồng bộ từ service nguồn gốc (`occupify-identity`, `occupify-core`, `occupify-admin`) thông qua Domain Events (Kafka) hoặc API sync.
@@ -55,7 +55,7 @@ Mọi microservice trong Occupify đều bắt buộc tuân thủ 4 nguyên tắ
    - Trong toàn bộ hệ sinh thái, người dùng chỉ đăng ký **MỘT tài khoản duy nhất** (`users.id`).
    - Cùng trên một giao diện web/mobile, người dùng có thể sử dụng cả hai không gian làm việc (Freelancer Workspace để tìm việc, nộp thầu và Client Workspace để đăng việc, thuê freelancer).
    - Một người dùng có thể là `employer` trong hợp đồng/dự án này và là `employee` (freelancer) trong hợp đồng/dự án khác.
-   - Một người dùng có thể sở hữu một hoặc nhiều ví tiền (`users (1) - (1/N) wallets`), phục vụ các mục đích quản lý số dư khả dụng, phong tỏa ký quỹ và nhận thù lao giải ngân.
+   - Mỗi người dùng có tối đa một ví (`users (1) - (0/1) wallets`), quản lý số dư khả dụng, escrow và tiền rút đang chờ.
 ---
 
 ## 3. Sơ đồ Quan hệ Dữ liệu Toàn Hệ Sinh Thái (Ecosystem Data Map)
@@ -76,14 +76,14 @@ flowchart TB
     end
 
     subgraph CORE_SRV["2. Core (occupify-core)"]
-        CORE_USERS["<b>users</b> (Local Entity)<br/>• id (PK)<br/>• email (UK), full_name, avatar_url<br/>• role (EMPLOYEE/EMPLOYER/ADMIN), status, created_at, deleted_at"]
+        CORE_USERS["<b>users</b> (Local Entity)<br/>• id (PK)<br/>• email (UK), full_name, avatar_url<br/>• role (USER/ADMIN), status, created_at, deleted_at"]
         PROJECTS["<b>projects</b><br/>• id (PK)<br/>• employer_id (FK -> users.id)<br/>• title, status, start_price, period<br/>• due_date, experience_level, created_at, closed_at"]
         JOBS["<b>job</b><br/>• id (PK)<br/>• project_id (FK -> projects.id)<br/>• title, salary_type, budget_min/max<br/>• quantity, status, created_at, updated_at"]
-        CORE_SKILLS["<b>skills</b><br/>• id (PK)<br/>• name (UQ)"]
+        CORE_SKILLS["<b>skills</b><br/>• id (PK)<br/>• name (UQ), category"]
         JOB_SKILLS["<b>job_skills</b><br/>• job_id (PK/FK -> job.id)<br/>• skill_id (PK/FK -> skills.id)"]
-        CORE_CONTRACTS["<b>contracts</b><br/>• id (PK)<br/>• job_id (FK -> job.id)<br/>• employer_id (FK -> users.id)<br/>• employee_id (FK -> users.id, NULL)<br/>• agreed_rate, salary_type, status, payment_status"]
+        CORE_CONTRACTS["<b>contracts</b><br/>• id (PK)<br/>• job_id (FK -> job.id)<br/>• employer_id (FK -> users.id)<br/>• employee_id (FK -> users.id, NULL)<br/>• title, terms_file_key, job_description, salary_due_date<br/>• agreed_rate, salary_type, status, payment_status"]
         OFFERS["<b>offers</b><br/>• id (PK)<br/>• contract_id (FK -> contracts.id)<br/>• freelancer_id (FK -> users.id)<br/>• proposed_rate, status, created_at"]
-        CORE_CANCELS["<b>cancellation_contracts</b><br/>• id (PK)<br/>• contract_id (FK -> contracts.id)<br/>• requested_by_user_id (FK -> users.id)<br/>• reason, status"]
+        CORE_CANCELS["<b>cancellation_contracts</b><br/>• id (PK)<br/>• contract_id (FK -> contracts.id)<br/>• requested_by_user_id (FK -> users.id)<br/>• reason, evidence_file_key, status"]
         CORE_REVIEWS["<b>reviews</b><br/>• id (PK)<br/>• contract_id (FK -> contracts.id)<br/>• reviewer_user_id (FK -> users.id)<br/>• reviewee_user_id (FK -> users.id)<br/>• rating, comment, created_at"]
         CORE_REPORTS["<b>reports</b> (Local Entity)<br/>• id (PK)<br/>• reporter_user_id (FK -> users.id)<br/>• target_type (USER/PROJECT)<br/>• target_user_id (FK -> users.id, NULL)<br/>• target_project_id (FK -> projects.id, NULL)<br/>• reason_category (FRAUD/OUTSIDE_PAYMENT...), status"]
         CORE_EVIDENCES["<b>report_evidences</b> (Local Entity)<br/>• id (PK)<br/>• report_id (FK -> reports.id)<br/>• file_url, created_at"]
@@ -92,7 +92,8 @@ flowchart TB
     subgraph PAY_SRV["3. Payment (occupify-payment)"]
         PAY_USERS["<b>users</b> (Local Entity)<br/>• id (PK)<br/>• email (UQ), full_name, avatar_url"]
         CONTRACTS["<b>contracts</b> (Local Entity)<br/>• id (PK)<br/>• job_id (Job Ref), source_id<br/>• employer_id (FK -> users.id)<br/>• employee_id (FK -> users.id, NULL)<br/>• source_type, agreed_rate<br/>• salary_type, status, payment_status<br/>• started_at, finished_at"]
-        TRANSACTIONS["<b>transactions</b><br/>• id (PK)<br/>• wallet_id (FK -> wallets.id)<br/>• contract_id (FK -> contracts.id)<br/>• amount, transaction_type<br/>• payment_method, status<br/>• created_at"]
+        TRANSACTIONS["<b>transactions</b><br/>• id (PK)<br/>• wallet_id (FK -> wallets.id)<br/>• contract_id (FK -> contracts.id, NULL)<br/>• wallet_operation_id (FK, UNIQUE, NULL)<br/>• amount, transaction_type<br/>• payment_method, status<br/>• created_at"]
+        WALLET_OPERATIONS["<b>wallet_operations</b><br/>• id (PK), user_id, wallet_id (FK)<br/>• operation_type, status, amount<br/>• reference_code (UK), sepay_transaction_id (UK)<br/>• bank_account_xid, bank destination fields<br/>• failure_reason, created_at, updated_at"]
     end
 
     subgraph NOTIF_SRV["4. Notification (occupify-notification)"]
@@ -143,11 +144,14 @@ flowchart TB
     PROJECTS -->|1:N target_project_id| CORE_REPORTS
     CORE_REPORTS -->|1:N report_id| CORE_EVIDENCES
     %% Internal Physical Foreign Keys in Payment (Local Entities & Core Tables)
-    PAY_USERS -->|1:1/N user_id| WALLETS
+    PAY_USERS -->|1:0/1 user_id unique| WALLETS
+    PAY_USERS -->|1:N user_id| WALLET_OPERATIONS
     PAY_USERS -->|1:N employer_id| CONTRACTS
     PAY_USERS -->|1:N employee_id| CONTRACTS
     WALLETS -->|1:N wallet_id| TRANSACTIONS
     CONTRACTS -->|1:N contract_id| TRANSACTIONS
+    WALLETS -->|1:N wallet_id| WALLET_OPERATIONS
+    WALLET_OPERATIONS -->|1:0/1 wallet_operation_id unique| TRANSACTIONS
 
     %% Internal Physical Foreign Keys in Notification (Local Entities)
     NOTIF_USERS -->|1:N user_id| NOTIFS
@@ -247,11 +251,14 @@ Service `occupify-payment` sở hữu gốc các bảng ví và sổ cái giao d
 
 | Bảng Nguồn (Payment DB) | Cột Khóa Ngoại | Bảng Đích (Payment DB) | Khóa Chính Đích | Loại Khóa Ngoại | Diễn Giải Nghiệp Vụ |
 |:---|:---|:---|:---|:---|:---|
-| `wallets` | `user_id` | `users` | `id` | Physical FK | Một người dùng (User) sở hữu một hoặc nhiều ví (Wallets) |
+| `wallets` | `user_id` | `users` | `id` | Physical FK + Unique | Một người dùng sở hữu tối đa một ví |
 | `transactions` | `wallet_id` | `wallets` | `id` | Physical FK | Một ví (Wallet) có thể có nhiều giao dịch (Transactions) |
 | `contracts` | `employer_id` | `users` | `id` | Physical FK | Người dùng tham gia hợp đồng dưới vai trò bên thuê (employer) |
 | `contracts` | `employee_id` | `users` | `id` | Physical FK (Nullable) | Người dùng tham gia hợp đồng dưới vai trò người làm thuê (employee) |
-| `transactions` | `contract_id` | `contracts` | `id` | Physical FK | Một hợp đồng có thể liên quan đến nhiều giao dịch thanh toán |
+| `transactions` | `contract_id` | `contracts` | `id` | Physical FK (Nullable) | Hợp đồng tùy chọn của transaction |
+| `wallet_operations` | `wallet_id` | `wallets` | `id` | Physical FK | Mỗi yêu cầu nạp/rút thuộc một ví |
+| `wallet_operations` | `user_id` | `users` | `id` | Physical FK | Chủ sở hữu của operation |
+| `transactions` | `wallet_operation_id` | `wallet_operations` | `id` | Physical FK + Unique, Nullable | Operation thành công tạo tối đa một bút toán |
 
 *Cơ chế đồng bộ dữ liệu cho entity sao chép trong `occupify-payment`:*
 - `users` (Payment) $\leftarrow$ Đồng bộ từ `Identity.users` (qua Domain Events / Kafka: `UserCreatedEvent`, `UserUpdatedEvent`).
@@ -404,6 +411,7 @@ Quản lý danh tính người dùng, xác thực tài khoản, hồ sơ năng l
 1. **`skills`** *(Danh mục kỹ năng chuẩn sàn)*:
    - `id`: `UUID [PK]` — Định danh kỹ năng.
    - `name`: `VARCHAR(100) [UQ]` — Tên kỹ năng duy nhất.
+   - `category`: `VARCHAR(50) [NULLABLE]` — Danh mục phân loại kỹ năng (đồng bộ từ Identity).
 
 2. **`job_skills`** *(Bảng trung gian liên kết Vị trí tuyển dụng - Kỹ năng)*:
    - `job_id`: `UUID [PK] [FK -> job.id]` — Vị trí công việc tuyển dụng.
@@ -443,7 +451,7 @@ Quản lý danh tính người dùng, xác thực tài khoản, hồ sơ năng l
    - `email`: `VARCHAR(255) [UQ]` — Email tài khoản.
    - `full_name`: `VARCHAR(150)` — Họ và tên người dùng.
    - `avatar_url`: `VARCHAR(500)` — Đường dẫn ảnh đại diện.
-   - `role`: `ENUM('EMPLOYEE', 'EMPLOYER', 'ADMIN')` — Vai trò chính của người dùng.
+   - `role`: `ENUM('USER', 'ADMIN')` — Vai trò chính của người dùng (đồng bộ từ Identity).
    - `status`: `ENUM('ACTIVE', 'INACTIVE', 'DELETED')` — Trạng thái hoạt động tài khoản.
    - `created_at`: `TIMESTAMP` — Thời điểm tạo tài khoản.
    - `deleted_at`: `TIMESTAMP [NULL]` — Thời điểm xóa tài khoản.
@@ -453,6 +461,7 @@ Quản lý danh tính người dùng, xác thực tài khoản, hồ sơ năng l
    - `job_id`: `UUID [FK -> job.id]` — Vị trí công việc nộp thầu.
    - `freelancer_id`: `UUID [FK -> users.id]` — Freelancer nộp hồ sơ báo giá.
    - `proposed_rate`: `DECIMAL` — Mức giá chào thầu.
+   - `proposed_salary_type`: `ENUM('fixed', 'hourly', 'weekly', 'monthly') [NULLABLE]` — Hình thức chi trả thù lao đề xuất.
    - `commitment_duration`: `VARCHAR(100)` — Cam kết tổng thời gian thực hiện.
    - `weekly_commitment_hours`: `VARCHAR(50)` — Số giờ làm việc cam kết trong tuần.
    - `message`: `TEXT` — Thư giới thiệu / đề xuất phương án của freelancer.
@@ -476,6 +485,10 @@ Quản lý danh tính người dùng, xác thực tài khoản, hồ sơ năng l
    - `job_id`: `UUID [FK -> job.id]` — Vị trí công việc gắn liền với hợp đồng.
    - `employer_id`: `UUID [FK -> users.id]` — Khách hàng tuyển dụng (Employer).
    - `employee_id`: `UUID [FK -> users.id, NULLABLE]` — Freelancer nhận việc (Employee).
+   - `title`: `VARCHAR(255)` — Tiêu đề hợp đồng.
+   - `terms_file_key`: `VARCHAR(500)` — Khóa/đường dẫn file điều khoản hợp đồng trên S3.
+   - `job_description`: `TEXT` — Bản mô tả công việc trong hợp đồng.
+   - `salary_due_date`: `VARCHAR(100)` — Ngày đến hạn thanh toán lương.
    - `source_type`: `VARCHAR(50)` — Nguồn tạo hợp đồng (`JOB_BID`, `DIRECT_OFFER`).
    - `source_id`: `UUID` — Định danh bản ghi nguồn (bids hoặc offers).
    - `agreed_rate`: `DECIMAL` — Mức thù lao thỏa thuận chi trả.
@@ -484,14 +497,18 @@ Quản lý danh tính người dùng, xác thực tài khoản, hồ sơ năng l
    - `payment_status`: `VARCHAR(50)` — Trạng thái ký quỹ / thanh toán.
    - `started_at`: `TIMESTAMP` — Thời điểm chính thức bắt đầu công việc.
    - `finished_at`: `TIMESTAMP` — Thời điểm hoàn tất công việc.
+   - `created_at`: `TIMESTAMP` — Thời điểm tạo hợp đồng (Audit).
+   - `updated_at`: `TIMESTAMP` — Thời điểm cập nhật hợp đồng (Audit).
 
 9. **`cancellation_contracts`** *(Yêu cầu hủy hợp đồng - Domain gốc của Core)*:
    - `id`: `UUID [PK]` — Định danh yêu cầu hủy hợp đồng.
    - `contract_id`: `UUID [FK -> contracts.id]` — Hợp đồng bị yêu cầu hủy.
    - `requested_by_user_id`: `UUID [FK -> users.id]` — Người dùng khởi tạo khiếu nại hủy.
    - `reason`: `TEXT` — Lý do chi tiết yêu cầu chấm dứt hợp đồng.
-   - `status`: `VARCHAR(50)` — Trạng thái xử lý khiếu nại hủy hợp đồng.
-
+   - `evidence_file_key`: `VARCHAR(500)` — Khóa/đường dẫn file chứng cứ hủy hợp đồng trên S3.
+   - `status`: `VARCHAR(50)` — Trạng thái xử lý khiếu nại hủy hợp đồng (`ACCEPTED`, `REJECTED`,...).
+   - `created_at`: `TIMESTAMP` — Thời điểm yêu cầu hủy (Audit).
+   - `updated_at`: `TIMESTAMP` — Thời điểm cập nhật yêu cầu hủy (Audit).
 10. **`reviews`** *(Đánh giá năng lực sau hợp đồng)*:
     - `id`: `UUID [PK]` — Định danh đánh giá.
     - `contract_id`: `UUID [FK -> contracts.id]` — Hợp đồng được đánh giá nghiệm thu.
@@ -544,33 +561,49 @@ Quản lý danh tính người dùng, xác thực tài khoản, hồ sơ năng l
 
 Chịu trách nhiệm quản lý ví tài khoản, xử lý nạp/rút tiền, lưu trữ hợp đồng dịch vụ việc làm và sổ cái giao dịch tài chính.
 
-#### 5.3.1. Danh Sách Các Bảng Dữ Liệu (4 Tables)
+#### 5.3.1. Danh Sách Các Bảng Dữ Liệu (5 Tables)
 
 1. **`wallets`** *(Ví tiền)*:
    - `id`: `UUID [PK]` — Khóa chính của ví.
    - `user_id`: `UUID [FK -> users.id]` — Tham chiếu đến người dùng sở hữu ví (`users.id` nội bộ).
    - `available_balance`: `DECIMAL` — Số dư khả dụng.
    - `locked_balance`: `DECIMAL` — Số dư phong tỏa / ký quỹ (Escrow).
+   - `withdrawal_reserved_balance`: `DECIMAL` — Tiền giữ cho yêu cầu rút đang chờ.
    - `created_at`: `TIMESTAMP WITH TIME ZONE` — Thời điểm tạo ví.
    - `updated_at`: `TIMESTAMP WITH TIME ZONE` — Thời điểm cập nhật số dư ví.
 
 2. **`transactions`** *(Giao dịch)*:
    - `id`: `UUID [PK]` — Khóa chính của giao dịch.
    - `wallet_id`: `UUID [FK -> wallets.id]` — Ví phát sinh giao dịch.
-   - `contract_id`: `UUID [FK -> contracts.id]` — Hợp đồng liên quan đến giao dịch.
+   - `contract_id`: `UUID [FK -> contracts.id, NULL]` — Hợp đồng tùy chọn; NULL với nạp/rút độc lập.
+   - `wallet_operation_id`: `UUID [FK -> wallet_operations.id, UNIQUE, NULL]` — Operation nạp/rút đã chốt.
    - `amount`: `DECIMAL` — Số tiền giao dịch.
    - `transaction_type`: `VARCHAR(50)` — Loại giao dịch (ví dụ: `DEPOSIT`, `WITHDRAWAL`, `ESCROW_HOLD`, `ESCROW_RELEASE`, `ESCROW_REFUND`, `PLATFORM_FEE`).
    - `payment_method`: `VARCHAR(50)` — Phương thức thanh toán (ví dụ: `INTERNAL_WALLET`, `VNPAY`, `STRIPE`, `BANK_TRANSFER`, `MOMO`).
    - `status`: `VARCHAR(50)` — Trạng thái giao dịch (`PENDING`, `SUCCESS`, `FAILED`, `CANCELLED`).
    - `created_at`: `TIMESTAMP WITH TIME ZONE` — Thời điểm phát sinh giao dịch.
 
-3. **`users`** *(Local Entity - Sao chép từ Identity)*:
+3. **`wallet_operations`** *(Yêu cầu nạp/rút sandbox)*:
+   - `id`: `UUID [PK]` — Định danh operation.
+   - `user_id`: `UUID` — User sở hữu operation, phải khớp chủ ví.
+   - `wallet_id`: `UUID [FK -> wallets.id]` — Ví được nạp/rút.
+   - `operation_type`: `VARCHAR(20)` — `DEPOSIT` hoặc `WITHDRAWAL`.
+   - `status`: `VARCHAR(20)` — `PENDING`, `SUCCESS` hoặc `FAILED`.
+   - `amount`: `DECIMAL(19,4)` — Số tiền VND dương.
+   - `reference_code`: `VARCHAR(64) [UK]` — Mã đối soát gửi SePay.
+   - `sepay_transaction_id`: `VARCHAR(100) [UK, NULL]` — ID provider duy nhất.
+   - `bank_account_xid`: `VARCHAR(64)` — Tài khoản Bank Hub sandbox.
+   - `bank_code`, `bank_account_number`, `bank_account_name`: thông tin nhận tiền khi rút.
+   - `failure_reason`: `VARCHAR(500) [NULL]` — Lý do lỗi đã làm sạch.
+   - `created_at`, `updated_at`: `TIMESTAMPTZ` — Thời điểm tạo/cập nhật.
+
+4. **`users`** *(Local Entity - Sao chép từ Identity)*:
    - `id`: `UUID [PK]` — Khóa chính người dùng.
    - `email`: `VARCHAR(255) [UQ]` — Email duy nhất.
    - `full_name`: `VARCHAR(150)` — Họ và tên người dùng.
    - `avatar_url`: `VARCHAR(500)` — Đường dẫn ảnh đại diện.
 
-4. **`contracts`** *(Local Entity - Sao chép nguyên mẫu từ Core phục vụ thanh toán)*:
+5. **`contracts`** *(Local Entity - Sao chép nguyên mẫu từ Core phục vụ thanh toán)*:
    - `id`: `UUID [PK]` — Khóa chính của hợp đồng.
    - `job_id`: `UUID [FK -> Core.job]` — Khóa ngoại logic trỏ tới vị trí công việc bên service **Core** (`job.id`).
    - `employer_id`: `UUID [FK -> users.id]` — Người dùng bên thuê (Client) ký quỹ/thanh toán.
@@ -586,7 +619,7 @@ Chịu trách nhiệm quản lý ví tài khoản, xử lý nạp/rút tiền, l
 
 #### 5.3.2. Các Mối Quan Hệ (Relationships)
 
-1. **`users (1) - (1/N) wallets`**: Một người dùng (User) sở hữu một hoặc nhiều ví (Wallets). Liên kết thông qua trường `user_id` trong bảng `wallets` tham chiếu đến `id` của bảng `users`.
+1. **`users (1) - (0/1) wallets`**: Mỗi người dùng sở hữu tối đa một ví; `wallets.user_id` unique.
 2. **`users (1) - (N) contracts` (Bên thuê)**: Người dùng tham gia hợp đồng dưới vai trò bên thuê (Employer/Client). Liên kết thông qua `contracts.employer_id -> users.id`.
 3. **`users (1) - (N) contracts` (Bên nhận việc)**: Người dùng tham gia hợp đồng dưới vai trò bên làm việc (Employee/Freelancer). Liên kết thông qua `contracts.employee_id -> users.id`.
 4. **`wallets (1) - (N) transactions`**: Một ví (Wallet) có thể có nhiều giao dịch (Transactions). Liên kết thông qua trường `wallet_id` trong bảng `transactions` tham chiếu đến `id` của bảng `wallets`.
@@ -594,6 +627,8 @@ Chịu trách nhiệm quản lý ví tài khoản, xử lý nạp/rút tiền, l
 6. **Tham chiếu liên dịch vụ từ `contracts` (Không nối trực tiếp trong sơ đồ nội bộ)**:
    - `contracts.job_id`: Khóa ngoại tham chiếu tới bảng `job` trong service **Core**.
    - `contracts.source_id`: Khóa ngoại tham chiếu tới bản ghi chào thầu (`bids`) hoặc lời mời (`offers`) trong service **Core**.
+7. **`wallets (1) - (N) wallet_operations`**: Các yêu cầu nạp/rút được lưu cùng trạng thái và mã đối soát.
+8. **`wallet_operations (1) - (0/1) transactions`**: Chỉ thao tác thành công tạo tối đa một dòng ledger; `transactions` append-only.
 
 ### 5.4. Bounded Context: Notification (`occupify-notification` — Port 8184)
 

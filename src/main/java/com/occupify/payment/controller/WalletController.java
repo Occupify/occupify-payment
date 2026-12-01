@@ -22,6 +22,10 @@ public class WalletController extends AbstractBaseController {
 
     @GetMapping("/user/{userId}")
     public ResponseEntity<SingleResponse<WalletResponse>> getWalletByUserId(@PathVariable UUID userId) {
+        UUID currentUserId = UserContextHolder.getUserId();
+        if (currentUserId == null || (!currentUserId.equals(userId) && !"ADMIN".equalsIgnoreCase(UserContextHolder.getRole()))) {
+            throw new BaseAppException(PaymentErrorCode.UNAUTHORIZED_WALLET_ACCESS, "Bạn chỉ được xem ví của chính mình");
+        }
         Wallet wallet = walletRepository.findByUserId(userId)
                 .orElseThrow(() -> new BaseAppException(PaymentErrorCode.WALLET_NOT_FOUND, "Ví của người dùng không tồn tại"));
 
@@ -44,6 +48,8 @@ public class WalletController extends AbstractBaseController {
                 .userEmail(wallet.getUser() != null ? wallet.getUser().getEmail() : null)
                 .availableBalance(wallet.getAvailableBalance())
                 .lockedBalance(wallet.getLockedBalance())
+                .withdrawalReservedBalance(wallet.getWithdrawalReservedBalance())
+                .currency("VND")
                 .updatedAt(wallet.getUpdatedAt())
                 .build();
     }

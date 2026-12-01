@@ -5,11 +5,14 @@ import com.occupify.payment.entity.Contract;
 import com.occupify.payment.entity.Transaction;
 import com.occupify.payment.entity.User;
 import com.occupify.payment.entity.Wallet;
+import com.occupify.payment.entity.WalletOperation;
 import com.occupify.payment.enums.ContractStatus;
 import com.occupify.payment.enums.PaymentMethod;
 import com.occupify.payment.enums.SalaryType;
 import com.occupify.payment.enums.TransactionStatus;
 import com.occupify.payment.enums.TransactionType;
+import com.occupify.payment.enums.WalletOperationStatus;
+import com.occupify.payment.enums.WalletOperationType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +47,9 @@ class PaymentSchemaPersistenceTest {
 
     @Autowired
     private TransactionRepository transactionRepository;
+
+    @Autowired
+    private WalletOperationRepository walletOperationRepository;
 
     @Test
     @DisplayName("Should persist and retrieve User (Local Replicated Entity from Identity)")
@@ -85,6 +91,7 @@ class PaymentSchemaPersistenceTest {
         assertThat(saved.getUser().getId()).isEqualTo(user.getId());
         assertThat(saved.getAvailableBalance()).isEqualByComparingTo("1000.5000");
         assertThat(saved.getLockedBalance()).isEqualByComparingTo("500.0000");
+        assertThat(saved.getWithdrawalReservedBalance()).isEqualByComparingTo("0.0000");
         assertThat(saved.getCreatedAt()).isNotNull();
         assertThat(saved.getUpdatedAt()).isNotNull();
 
@@ -94,8 +101,8 @@ class PaymentSchemaPersistenceTest {
     }
 
     @Test
-    @DisplayName("Should allow User to own multiple Wallets (1 to 1/N relationship)")
-    void shouldAllowUserToOwnMultipleWallets() {
+    @DisplayName("Should enforce one wallet per User")
+    void shouldRejectSecondWalletForUser() {
         User user = userRepository.saveAndFlush(User.builder()
                 .id(UUID.randomUUID())
                 .email("multi.wallet.owner@occupify.com")
@@ -113,12 +120,9 @@ class PaymentSchemaPersistenceTest {
                 .build();
 
         walletRepository.saveAndFlush(personalWallet);
-        walletRepository.saveAndFlush(businessWallet);
 
-        List<Wallet> allWallets = walletRepository.findAll();
-        assertThat(allWallets)
-                .filteredOn(w -> w.getUser().getId().equals(user.getId()))
-                .hasSize(2);
+        assertThatThrownBy(() -> walletRepository.saveAndFlush(businessWallet))
+                .isInstanceOf(RuntimeException.class);
     }
 
     @Test
@@ -242,6 +246,64 @@ class PaymentSchemaPersistenceTest {
 
         List<Transaction> byContract = transactionRepository.findByContractId(contract.getId());
         assertThat(byContract).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Should persist deposit transaction without contract")
+    void shouldPersistDepositWithoutContract() {
+        User user = userRepository.saveAndFlush(User.builder()
+                .id(UUID.randomUUID())
+                .email("deposit.owner@occupify.com")
+                .fullName("Deposit Owner")
+                .build());
+
+        Wallet wallet = walletRepository.saveAndFlush(Wallet.builder()
+                .user(user)
+                .availableBalance(new BigDecimal("100000.0000"))
+                .lockedBalance(BigDecimal.ZERO)
+                .build());
+
+        Transaction deposit = Transaction.builder()
+                .wallet(wallet)
+                .contract(null)
+                .amount(new BigDecimal("100000.0000"))
+                .transactionType(TransactionType.DEPOSIT)
+                .paymentMethod(PaymentMethod.BANK_TRANSFER)
+                .status(TransactionStatus.SUCCESS)
+                .build();
+
+        Transaction saved = transactionRepository.saveAndFlush(deposit);
+
+        assertThat(saved.getContract()).isNull();
+        assertThat(transactionRepository.findById(saved.getId())).isPresent();
+    }
+
+    @Test
+    @DisplayName("Should persist pending wallet operation without creating ledger transaction")
+    void shouldPersistPendingOperationWithoutLedger() {
+        User user = userRepository.saveAndFlush(User.builder().id(UUID.randomUUID()).email("pending.operation@test.local").fullName("Pending").build());
+        Wallet wallet = walletRepository.saveAndFlush(Wallet.builder().user(user).build());
+        WalletOperation operation = walletOperationRepository.saveAndFlush(WalletOperation.builder().userId(user.getId()).wallet(wallet)
+                .type(WalletOperationType.DEPOSIT).status(WalletOperationStatus.PENDING).amount(new BigDecimal("10000"))
+                .referenceCode("WOP-TEST-10001").bankAccountXid("sandbox-account").build());
+        assertThat(operation.getId()).isNotNull();
+        assertThat(transactionRepository.findByWalletId(wallet.getId(), PageRequest.of(0, 10)).getContent()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should enforce unique operation reference and provider transaction IDs")
+    void shouldEnforceUniqueOperationIdentifiers() {
+        User user = userRepository.saveAndFlush(User.builder().id(UUID.randomUUID()).email("unique.operation@test.local").fullName("Unique").build());
+        Wallet wallet = walletRepository.saveAndFlush(Wallet.builder().user(user).build());
+        walletOperationRepository.saveAndFlush(WalletOperation.builder().userId(user.getId()).wallet(wallet).type(WalletOperationType.DEPOSIT)
+                .amount(new BigDecimal("10000")).referenceCode("WOP-UNIQUE-1").sepayTransactionId("sepay-unique-1")
+                .bankAccountXid("sandbox-account").build());
+        assertThatThrownBy(() -> walletOperationRepository.saveAndFlush(WalletOperation.builder().userId(user.getId()).wallet(wallet)
+                .type(WalletOperationType.DEPOSIT).amount(new BigDecimal("10000")).referenceCode("WOP-UNIQUE-1")
+                .bankAccountXid("sandbox-account").build())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> walletOperationRepository.saveAndFlush(WalletOperation.builder().userId(user.getId()).wallet(wallet)
+                .type(WalletOperationType.DEPOSIT).amount(new BigDecimal("10000")).referenceCode("WOP-UNIQUE-2")
+                .sepayTransactionId("sepay-unique-1").bankAccountXid("sandbox-account").build())).isInstanceOf(RuntimeException.class);
     }
 
     @Test
