@@ -38,8 +38,8 @@ spring:
 
 app:
   wallet:
-    reconciliation-delay: ${WALLET_RECONCILIATION_DELAY:PT2M}
-    reconciliation-fixed-delay: ${WALLET_RECONCILIATION_FIXED_DELAY:PT1M}
+    reconciliation-delay: ${WALLET_RECONCILIATION_DELAY:PT10S}
+    reconciliation-fixed-delay: ${WALLET_RECONCILIATION_FIXED_DELAY:PT10S}
   sepay:
     bankhub:
       base-url: ${SEPAY_BANKHUB_BASE_URL:https://bankhub-api-sandbox.sepay.vn}

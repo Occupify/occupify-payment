@@ -11,12 +11,14 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface WalletOperationRepository extends JpaRepository<WalletOperation, UUID> {
+public interface WalletOperationRepository
+        extends JpaRepository<WalletOperation, UUID>, JpaSpecificationExecutor<WalletOperation> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from WalletOperation o where o.id = :id")
     Optional<WalletOperation> findByIdForUpdate(@Param("id") UUID id);
@@ -46,18 +48,27 @@ public interface WalletOperationRepository extends JpaRepository<WalletOperation
     Page<WalletOperation> findHistory(@Param("userId") UUID userId, @Param("from") Instant from,
                                       @Param("to") Instant to, Pageable pageable);
 
-    @Query("select o from WalletOperation o where o.userId = :userId " +
-            "and (:type is null or o.type = :type) and (:status is null or o.status = :status) " +
-            "and (:from is null or o.createdAt >= :from) and (:to is null or o.createdAt < :to)")
-    Page<WalletOperation> searchHistory(@Param("userId") UUID userId, @Param("type") WalletOperationType type,
-                                        @Param("status") WalletOperationStatus status,
-                                        @Param("from") Instant from, @Param("to") Instant to, Pageable pageable);
+    @Query("select coalesce(sum(o.amount), 0) from WalletOperation o where o.userId = :userId and o.type = :type " +
+            "and o.status = com.occupify.payment.enums.WalletOperationStatus.SUCCESS")
+    java.math.BigDecimal sumSuccessfulAll(@Param("userId") UUID userId, @Param("type") WalletOperationType type);
 
     @Query("select coalesce(sum(o.amount), 0) from WalletOperation o where o.userId = :userId and o.type = :type " +
             "and o.status = com.occupify.payment.enums.WalletOperationStatus.SUCCESS " +
-            "and (:from is null or o.createdAt >= :from) and (:to is null or o.createdAt < :to)")
-    java.math.BigDecimal sumSuccessful(@Param("userId") UUID userId, @Param("type") WalletOperationType type,
-                                       @Param("from") Instant from, @Param("to") Instant to);
+            "and o.createdAt >= :from")
+    java.math.BigDecimal sumSuccessfulFrom(@Param("userId") UUID userId, @Param("type") WalletOperationType type,
+                                           @Param("from") Instant from);
+
+    @Query("select coalesce(sum(o.amount), 0) from WalletOperation o where o.userId = :userId and o.type = :type " +
+            "and o.status = com.occupify.payment.enums.WalletOperationStatus.SUCCESS " +
+            "and o.createdAt < :to")
+    java.math.BigDecimal sumSuccessfulTo(@Param("userId") UUID userId, @Param("type") WalletOperationType type,
+                                         @Param("to") Instant to);
+
+    @Query("select coalesce(sum(o.amount), 0) from WalletOperation o where o.userId = :userId and o.type = :type " +
+            "and o.status = com.occupify.payment.enums.WalletOperationStatus.SUCCESS " +
+            "and o.createdAt >= :from and o.createdAt < :to")
+    java.math.BigDecimal sumSuccessfulBetween(@Param("userId") UUID userId, @Param("type") WalletOperationType type,
+                                              @Param("from") Instant from, @Param("to") Instant to);
 
     List<WalletOperation> findTop200ByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(
             WalletOperationStatus status, Instant before);
