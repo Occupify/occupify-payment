@@ -34,12 +34,28 @@ class WalletOperationHistoryTest {
         add(user, wallet, WalletOperationType.DEPOSIT, WalletOperationStatus.PENDING, "20000", "WOP-HIST-3");
         add(user, wallet, WalletOperationType.DEPOSIT, WalletOperationStatus.FAILED, "30000", "WOP-HIST-4");
 
+        assertThat(history.search(user.getId(), "all", null, null, null, 0, 20).getTotalElements()).isEqualTo(4);
         assertThat(history.search(user.getId(), "in", null, null, null, 0, 20).getTotalElements()).isEqualTo(3);
         assertThat(history.search(user.getId(), "all", WalletOperationStatus.SUCCESS, null, null, 0, 20).getTotalElements()).isEqualTo(2);
-        var summary = history.summary(user.getId(), LocalDate.now().minusDays(1), LocalDate.now().plusDays(1));
-        assertThat(summary.getTotalDeposit()).isEqualByComparingTo("100000");
-        assertThat(summary.getTotalWithdrawal()).isEqualByComparingTo("50000");
-        assertThat(summary.getMonthly()).hasSize(6);
+        assertThat(history.search(user.getId(), "all", null, LocalDate.now().minusDays(1), null, 0, 20).getTotalElements()).isEqualTo(4);
+        assertThat(history.search(user.getId(), "all", null, null, LocalDate.now().plusDays(1), 0, 20).getTotalElements()).isEqualTo(4);
+        assertThat(history.search(user.getId(), "out", WalletOperationStatus.SUCCESS, LocalDate.now().minusDays(1), LocalDate.now().plusDays(1), 0, 20).getTotalElements()).isEqualTo(1);
+
+        var summaryAll = history.summary(user.getId(), null, null);
+        assertThat(summaryAll.getTotalDeposit()).isEqualByComparingTo("100000");
+        assertThat(summaryAll.getTotalWithdrawal()).isEqualByComparingTo("50000");
+        assertThat(summaryAll.getMonthly()).hasSize(6);
+
+        var summaryFromOnly = history.summary(user.getId(), LocalDate.now().minusDays(1), null);
+        assertThat(summaryFromOnly.getTotalDeposit()).isEqualByComparingTo("100000");
+
+        var summaryToOnly = history.summary(user.getId(), null, LocalDate.now().plusDays(1));
+        assertThat(summaryToOnly.getTotalWithdrawal()).isEqualByComparingTo("50000");
+
+        var summaryRange = history.summary(user.getId(), LocalDate.now().minusDays(1), LocalDate.now().plusDays(1));
+        assertThat(summaryRange.getTotalDeposit()).isEqualByComparingTo("100000");
+        assertThat(summaryRange.getTotalWithdrawal()).isEqualByComparingTo("50000");
+        assertThat(summaryRange.getMonthly()).hasSize(6);
     }
 
     private void add(User user, Wallet wallet, WalletOperationType type, WalletOperationStatus status, String amount, String reference) {

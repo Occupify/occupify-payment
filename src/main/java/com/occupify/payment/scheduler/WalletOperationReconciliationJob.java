@@ -21,12 +21,12 @@ public class WalletOperationReconciliationJob {
     private final WalletOperationRepository operations;
     private final SePayBankHubClient sePay;
     private final WalletOperationWriter writer;
-    @Value("${app.wallet.reconciliation-delay:PT2M}") private Duration delay;
+    @Value("${app.wallet.reconciliation-delay:PT10S}") private Duration delay;
     public WalletOperationReconciliationJob(WalletOperationRepository operations, SePayBankHubClient sePay, WalletOperationWriter writer) {
         this.operations = operations; this.sePay = sePay; this.writer = writer;
     }
 
-    @Scheduled(fixedDelayString = "${app.wallet.reconciliation-fixed-delay:PT1M}")
+    @Scheduled(fixedDelayString = "${app.wallet.reconciliation-fixed-delay:PT10S}")
     public int reconcilePendingOperations() {
         int resolved = 0;
         for (WalletOperation operation : operations.findTop200ByStatusAndCreatedAtBeforeOrderByCreatedAtAsc(
